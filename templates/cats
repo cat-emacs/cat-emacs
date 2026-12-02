@@ -131,6 +131,8 @@
  beancount
  blog
  chezmoi
+ (:if (and EMACS29+ (libxml-available-p))
+      chirp)
  diagram-preview
  elfeed
  github
