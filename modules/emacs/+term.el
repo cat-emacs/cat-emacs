@@ -112,12 +112,11 @@
   :vc (:url "https://github.com/cashmeredev/kitty-graphics.el")
   :delight (kitty-graphics-mode
             (:eval (+with-icon "nf-md-watermark" " ")))
-  :when (and (not (daemonp))
-             (not (display-graphic-p)))
   :custom
   (kitty-gfx-enable-video t)
   :config
-  (kitty-graphics-mode 1))
+  (unless (or (daemonp) (display-graphic-p))
+    (kitty-graphics-mode 1)))
 
 (use-package shell-maker
   :custom

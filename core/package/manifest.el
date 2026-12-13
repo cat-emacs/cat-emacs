@@ -4,11 +4,10 @@
 (require 'package)
 (require 'seq)
 ;; Package make targets load this file by path with a bare `load-path', so
-;; resolve the sibling library relative to this file.
-(require 'cat-package-autoloads
-         (expand-file-name "autoloads"
-                           (file-name-directory
-                            (or load-file-name buffer-file-name))))
+;; resolve sibling libraries relative to this file.
+(let ((dir (file-name-directory (or load-file-name buffer-file-name))))
+  (require 'cat-package-autoloads (expand-file-name "autoloads" dir))
+  (require 'cat-package-sources (expand-file-name "sources" dir)))
 
 (defvar package-vc-selected-packages nil)
 (defvar use-package-ensure-function)
@@ -39,8 +38,12 @@ The value is one of `empty', `collecting', `ready', or `failed'.")
          (not (string-empty-p value))
          (not (member (downcase value) '("0" "false" "no" "off"))))))
 
+(defvar cat-package-audit-only nil
+  "Non-nil when loading the configuration for a read-only package audit.")
+
 (defvar cat-package-provision-missing
-  (cat-package--env-flag "CAT_PACKAGE_PROVISION")
+  (and (not cat-package-audit-only)
+       (cat-package--env-flag "CAT_PACKAGE_PROVISION"))
   "Non-nil to install missing managed packages while loading modules.
 Ordinary startups only record declarations.  Makefile package targets
 set `CAT_PACKAGE_PROVISION' so first-time provisioning can load modules
@@ -99,6 +102,8 @@ In-memory changes to package selection variables are preserved."
 
 (defun cat-package-install (package)
   "Install PACKAGE without persisting derived package selection."
+  (when cat-package-audit-only
+    (user-error "Audit requires installed bootstrap package %s" package))
   (cat-package--without-persisting-selection
    (lambda ()
      (cat-package--without-quickstart-refresh
@@ -107,6 +112,8 @@ In-memory changes to package selection variables are preserved."
 
 (defun cat-package-vc-install (spec)
   "Install package-vc SPEC without persisting derived package selection."
+  (when cat-package-audit-only
+    (user-error "Audit requires installed bootstrap package %s" spec))
   (require 'package-vc)
   (cat-package--without-persisting-selection
    (lambda ()
@@ -145,11 +152,12 @@ STATE is the normalized use-package state.  Installation runs only when
 (defun cat-package--use-package-vc-install-around
     (original arg &optional local-path)
   "Record use-package VC ARG, then maybe call ORIGINAL with LOCAL-PATH.
-Local checkouts always install.  Remote installs run only when
-`cat-package-provision-missing' is non-nil."
+Outside audits, local checkouts always install.  Remote installs run
+only when `cat-package-provision-missing' is non-nil."
   (unless local-path
     (cat-package--register-vc (cat-package--vc-spec arg)))
-  (when (or local-path cat-package-provision-missing)
+  (when (and (not cat-package-audit-only)
+             (or local-path cat-package-provision-missing))
     (cat-package--without-persisting-selection
      (lambda ()
        (funcall original arg local-path)))))
@@ -254,7 +262,7 @@ nonlocal exit."
               cat-package--vc-roots previous-vc-roots
               package-selected-packages previous-selection
               package-vc-selected-packages previous-vc-selection)))
-    (when succeeded
+    (when (and succeeded (not cat-package-audit-only))
       (cat-package--refresh-quickstart))
     result))
 
@@ -343,6 +351,26 @@ The generated data is intended for build caching, not manual maintenance."
        (setq cat-package--elpa-roots elpa-packages
              cat-package--vc-roots vc-packages)))))
 
+(defun cat-package-audit ()
+  "Report installed package conflicts and current removal candidates."
+  (interactive)
+  (cat-package--require-ready-manifest)
+  (let* ((elpa (cat-package-desired-elpa-packages))
+         (vc (cat-package-desired-vc-packages))
+         (package-selected-packages (cat-package--root-package-names elpa vc))
+         (package-vc-selected-packages vc)
+         (duplicates (cat-package--archive-duplicates elpa vc t))
+         ;; Resolve dependencies against the copies that would remain.
+         (unused (let ((package-alist (copy-alist package-alist)))
+                   (mapc #'cat-package--forget-archive duplicates)
+                   (package--removable-packages))))
+    (dolist (desc duplicates)
+      (message "Redundant archive: %s" (package-desc-full-name desc)))
+    (dolist (pkg unused)
+      (message "Unused: %s" (if (symbolp pkg) pkg (package-desc-full-name pkg))))
+    (message "Package audit: ELPA %d, VC %d, redundant archives %d, unused %d"
+             (length elpa) (length vc) (length duplicates) (length unused))))
+
 (defun cat-package-sync ()
   "Install and remove packages to match the active Cat configuration."
   (interactive)
@@ -363,7 +391,12 @@ The generated data is intended for build caching, not manual maintenance."
                 (package-install-selected-packages t))
               (let ((package-vc-selected-packages vc-packages))
                 (package-vc-install-selected-packages))
-              (let ((package-selected-packages package-roots))
+              (let ((package-selected-packages package-roots)
+                    (package-vc-selected-packages vc-packages))
+                (dolist (desc (cat-package--archive-duplicates
+                               elpa-packages vc-packages))
+                  (package-delete desc nil t)
+                  (cat-package--forget-archive desc))
                 (package-autoremove))))
            (cat-package-regenerate-stale-autoloads t)
            (cat-package--refresh-quickstart t)))

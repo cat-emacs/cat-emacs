@@ -185,8 +185,8 @@ The selected ~cats~ modules are the source of truth for managed packages.
 Ordinary Emacs startup records those declarations and does not install missing
 packages or refresh archives.  Run ~make package-sync~ after cloning or
 changing modules; the target sets ~CAT_PACKAGE_PROVISION~ so module load can
-provision missing packages before ~cat-package-sync~ installs, upgrades, or
-removes to match the manifest.  The derived
+provision missing packages before ~cat-package-sync~ reconciles the installed
+packages with the manifest.  The derived
 ~package-selected-packages~ and ~package-vc-selected-packages~ values remain
 in memory and are not written to ~custom.el~.  Add or remove managed packages
 through ~use-package~ declarations in modules and enable those modules in the
@@ -203,7 +203,8 @@ layer that installs packages does not need the whole configuration.
 | Target                   | Purpose                                                         | Effect              |
 |--------------------------+-----------------------------------------------------------------+---------------------|
 | ~lint~                   | ~check-parens~ over tracked Lisp files, then ~git diff --check~ | none                |
-| ~package-sync~           | Install declared packages and remove undeclared ones            | installs, *removes* |
+| ~package-audit~          | Report package sources, duplicates and removal candidates       | read-only           |
+| ~package-sync~           | Install declared packages and remove unused or redundant copies | installs, *removes* |
 | ~package-upgrade~        | Upgrade installed packages, both ELPA and VC                    | downloads           |
 | ~package-sync-upgrade~   | ~package-sync~ then ~package-upgrade~                           | installs, *removes* |
 | ~package-manifest-write~ | Write collected declarations to ~PACKAGE_MANIFEST~              | writes one file     |
@@ -211,12 +212,22 @@ layer that installs packages does not need the whole configuration.
 | ~package-recompile~      | ~package-recompile-all~ over installed packages                 | rewrites ~.elc~     |
 | ~org-compile~            | Build Org from source in ~elpa/org-mode~                        | rewrites that tree  |
 
-The targets marked *removes* end in ~package-autoremove~, which deletes packages
-no longer declared by any enabled module.
+Run ~make package-audit~ to inspect the currently installed packages without
+refreshing archives, installing packages or repairing autoloads.  It requires
+an initialized configuration with its bootstrap packages installed.  The
+report uses the current dependencies, which can change during installation.
 
-Every target runs with ~CI=true~ unless overridden, which is why batch runs
-report CI at startup, and package operations are piped through ~yes~ so
-prompts are answered non-interactively.
+Targets marked *removes* first install the selected packages.  When a module
+switches to ~:vc~, sync removes a redundant archive copy only after checking
+the checkout's Git origin, source, autoloads and dependency versions.  A
+conflicting or unverifiable origin leaves both copies in place for review.
+Sync also keeps a VC checkout when an ELPA declaration has the same name.
+Restart Emacs after switching sources to load the remaining copy.
+
+Sync then calls ~package-autoremove~ for packages outside the selected roots
+and their dependencies, including undeclared VC packages.  Review the audit
+before syncing if you keep local work in ~elpa/~.  The Make targets default
+to ~CI=true~ and pipe ~yes~ to installation and removal prompts.
 
 ** Docker
 

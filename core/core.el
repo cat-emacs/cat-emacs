@@ -10,6 +10,7 @@
     (cat-package-archives . "package/archives")
     ;; Generated autoload and quickstart files back the manifest operations.
     (cat-package-autoloads . "package/autoloads")
+    (cat-package-sources . "package/sources")
     (cat-package-manifest . "package/manifest")
     (cat-package-use-package . "package/use-package")
     (cat-package-vc-skip-unchanged . "package/vc-skip-unchanged")
@@ -43,7 +44,8 @@ The value is one of `new', `initializing', `ready', or `failed'.")
             (cat-core--require (car library) (cdr library)))
           ;; Repair autoloads left behind by working trees updated outside
           ;; `package-vc' before modules rely on their definitions.
-          (cat-package-regenerate-stale-autoloads)
+          (unless cat-package-audit-only
+            (cat-package-regenerate-stale-autoloads))
           (cat-package-collect #'cat-load-modules)
           (setq cat-core-state 'ready
                 succeeded t))

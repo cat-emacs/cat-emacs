@@ -31,7 +31,7 @@ PACKAGE_SYNC_UPGRADE = $(PACKAGE_SYNC) $(PACKAGE_UPGRADE)
 PACKAGE_ACTION ?= $(PACKAGE_SYNC)
 LISP_FILES ?= $(shell git -C "$(INIT_DIR)" ls-files '*.el')
 
-.PHONY: lint _package-action package-sync package-upgrade \
+.PHONY: lint _package-action package-audit package-sync package-upgrade \
 	package-sync-upgrade package-manifest-write package-manifest-sync \
 	package-recompile org-compile
 
@@ -55,6 +55,10 @@ $(PACKAGE_MANIFEST):
 package-manifest-sync: $(PACKAGE_MANIFEST)
 	yes | $(EMACS_BATCH) $(PACKAGE_GENERATED_BOOTSTRAP) \
 		$(PACKAGE_SYNC)
+
+package-audit:
+	$(EMACS_BATCH) --eval "(setq cat-package-audit-only t)" \
+		-l "$(INIT_DIR)/init.el" --funcall cat-package-audit
 
 package-sync:
 	$(MAKE) _package-action PACKAGE_ACTION='$(PACKAGE_SYNC)'
