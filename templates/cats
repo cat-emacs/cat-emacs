@@ -86,6 +86,8 @@
  vibe
  gptel
  (agent-shell :cat (sidebar bookmark workspace manager macext))
+ (:if EMACS30+
+      lispm)
  ;; (mcp :cat server)
 
  :lang
